@@ -1,1 +1,8 @@
-*pycache*
+# Secrets: database parameters live in a local .env passed at run time
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.py[cod]
+.DS_Store

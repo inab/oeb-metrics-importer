@@ -1,0 +1,10 @@
+# Database parameters come from the local .env (see .env.example); they are never baked into the image.
+#   docker compose run --rm opeb-metrics-importer
+services:
+  opeb-metrics-importer:
+    image: ghcr.io/inab/opeb-metrics-importer:latest
+    container_name: opeb-metrics-importer
+    restart: "no"
+    env_file:
+      - .env
+    network_mode: host
