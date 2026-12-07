@@ -1,7 +1,7 @@
 [project]
 name = "opeb-metrics-importer"
 # Single source of truth for the version. Release/tag names must be "v<version>".
-version = "0.1.1"
+version = "0.1.2"
 description = "Imports OpenEBench metrics entries (bioconda, bio.tools, galaxy.eu) into the Software Observatory MongoDB"
 readme = "README.md"
 license = { text = "MIT" }

@@ -1,5 +1,6 @@
 import os
 import logging
+from functools import lru_cache
 import json
 import requests
 from pymongo import MongoClient
@@ -194,7 +195,7 @@ def push_entry(tool:dict, collection: Collection):
         logging.warning(f"error - {type(e).__name__} - {e}")
 
     else:
-        logging.info(f"pushed_to_db_ok - {tool['_id']}")
+        logging.debug(f"pushed_to_db_ok - {tool['_id']}")
     finally:
         return
 
@@ -228,7 +229,7 @@ def push_publication(tool:dict, collection: Collection):
         logging.warning(f"error - {type(e).__name__} - {e}")
 
     else:
-        logging.info(f"pushed_to_db_ok - {tool['@doi']}, {tool['@pmid']}, {tool['@pmcid']}")
+        logging.debug(f"pushed_to_db_ok - {tool['@doi']}, {tool['@pmid']}, {tool['@pmcid']}")
     finally:
         return
         
@@ -243,11 +244,12 @@ def inset_new_entry(entry: dict, collection: Collection):
     except Exception as e:
         logging.warning(f"error - {type(e).__name__} - {e}")
     else:
-        logging.info(f"inserted_to_db_ok")
+        logging.debug(f"inserted_to_db_ok")
     finally:
         return
 
 
+@lru_cache(maxsize=None)
 def connect_db(collection_name: str):
     '''Connect to MongoDB and return the database and collection objects.
 
@@ -267,7 +269,7 @@ def connect_db(collection_name: str):
     }
     collection_name = collections.get(collection_name)
 
-    print(f"Connecting to {collection_name} collection.")
+    logging.info(f"Connecting to {collection_name} collection.")
     if collection_name is None:
         logging.error(f"Collection {collection_name} not found.")
         return None
