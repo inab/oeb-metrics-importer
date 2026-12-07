@@ -52,26 +52,26 @@ def create_metadata_url(identifier: str, alambique:Collection):
     return metadata
 
 
-def build_query(doi: str,pmid: str, pmcid: str):
-    '''
-    This function builds a query to check if a given entry is already in the database.
-    '''
-    # Dynamically build the query based on non-None identifiers
-    query_conditions = []
-    if doi is not None:
-        query_conditions.append({'doi': doi})
-    if pmid is not None:
-        query_conditions.append({'pmid': pmid})
-    if pmcid is not None:
-        query_conditions.append({'pmcid': pmcid})
+PUBLICATION_ID_FIELDS = ("@doi", "@pmid", "@pmcid")
 
-    # Construct the query using the $or operator, only if there are valid conditions
-    if query_conditions:
-        query = {'$or': query_conditions}
-    else:
-        query = {}
 
-    return query
+def build_query(doi: str, pmid: str, pmcid: str):
+    '''
+    Query matching a stored publication that shares any non-empty identifier.
+    Returns None when the publication has no identifier at all.
+    '''
+    conditions = [
+        {field: value}
+        for field, value in zip(PUBLICATION_ID_FIELDS, (doi, pmid, pmcid))
+        if value
+    ]
+    return {"$or": conditions} if conditions else None
+
+
+def find_existing_publication(doi: str, pmid: str, pmcid: str, collection: Collection):
+    '''The stored publication sharing a DOI, PMID or PMCID, or None.'''
+    query = build_query(doi, pmid, pmcid)
+    return collection.find_one(query) if query else None
 
 
 def create_metadata_publication(doi: str,pmid: str, pmcid: str, collection:Collection):
@@ -104,21 +104,22 @@ def create_metadata_publication(doi: str,pmid: str, pmcid: str, collection:Colle
         "@updated_logs": os.getenv("CI_PIPELINE_URL")
     }
     
-    # Check if the entry exists in the database
-    query = build_query(doi, pmid, pmcid)
-    existing_entry = collection.find(query)
+    existing_entry = find_existing_publication(doi, pmid, pmcid, collection)
 
-    if not existing_entry:
+    if existing_entry is None:
         # This entry is new, so add additional creation metadata
         metadata.update({
             "@created_at": current_date,
             "@created_by": commit_url,
             "@created_logs": os.getenv("CI_PIPELINE_URL"),
-            "@doi": doi,
-            "@pmid": pmid,
-            "@pmcid": pmcid
         })
-        
+    else:
+        # Keep when it was first created
+        for field in ("@created_at", "@created_by", "@created_logs"):
+            if field in existing_entry:
+                metadata[field] = existing_entry[field]
+    metadata.update({"@doi": doi, "@pmid": pmid, "@pmcid": pmcid})
+
     # Return the entry with the new fields
     return metadata
 
@@ -201,37 +202,32 @@ def push_entry(tool:dict, collection: Collection):
 
 
     
-def push_publication(tool:dict, collection: Collection):
-    '''Push tool to collection.
+def push_publication(tool: dict, collection: Collection):
+    '''Insert the publication, or replace the stored one that shares an identifier.
 
-    tool: dictionary. Must have at least an '@id' key.
-    collection: collection where the tool will be pushed.
-    log : {'errors':[], 'n_ok':0, 'n_err':0, 'n_total':len(insts)}
-    '''    
+    tool: publication document with "@doi", "@pmid" and "@pmcid" keys (any may be None).
+    collection: collection where the publication will be pushed.
+    '''
+    doi, pmid, pmcid = (tool.get(field) for field in PUBLICATION_ID_FIELDS)
+    if not (doi or pmid or pmcid):
+        logging.warning("Skipping publication without DOI, PMID or PMCID")
+        return
     try:
-        doi = tool.get('@doi')
-        pmid = tool.get('@pmid')
-        pmcid = tool.get('@pmcid')
-        # if the entry already exists, update it
-        query = build_query(doi, pmid, pmcid)
-        existing_entry = collection.find(query)
-
-        if existing_entry:
-            result = collection.replace_one({"@doi": tool['@doi']}, tool , upsert=True)
-            result = collection.replace_one({"@pmid": tool['@pmid']}, tool , upsert=True)
-            result = collection.replace_one({"@pmcid": tool['@pmcid']}, tool , upsert=True)
-
-        # if the entry does not exist, insert it
-        else:
+        existing = find_existing_publication(doi, pmid, pmcid, collection)
+        if existing is None:
             inset_new_entry(tool, collection)
-
+        else:
+            document = {k: v for k, v in tool.items() if k != "_id"}
+            # Do not lose an identifier the stored record has and this one lacks
+            for field in PUBLICATION_ID_FIELDS:
+                if not document.get(field) and existing.get(field):
+                    document[field] = existing[field]
+            collection.replace_one({"_id": existing["_id"]}, document)
     except Exception as e:
         logging.warning(f"error - {type(e).__name__} - {e}")
-
     else:
-        logging.debug(f"pushed_to_db_ok - {tool['@doi']}, {tool['@pmid']}, {tool['@pmcid']}")
-    finally:
-        return
+        logging.debug(f"pushed_to_db_ok - {doi}, {pmid}, {pmcid}")
+
         
 def inset_new_entry(entry: dict, collection: Collection):
     '''Inserts a new entry in the collection.
